@@ -28,26 +28,25 @@ Use matching CUDA-enabled builds of PyTorch, TorchVision, and TorchAudio for you
 
 ## Data preparation
 
-Download the six benchmarks from the [CPL datasets collection on Kaggle](https://www.kaggle.com/datasets/konszer/cpl-datasets). The [CPL data preparation guide](https://github.com/vanillaer/CPL-ICML2024#data-preparation) documents the download and dataset layout. The [CAP data guide](https://github.com/Noahwangyuchen/CAP#data) describes the split and class metadata.
-
-With the Kaggle CLI installed and authenticated, you can download the same archive from the command line.
+Download the [benchmark archive from Kaggle](https://www.kaggle.com/datasets/konszer/cpl-datasets). If you have an authenticated Kaggle CLI, run the following from the SAST repository root to download and extract the archive into `data/`.
 
 ```bash
-kaggle datasets download -d konszer/cpl-datasets
+mkdir -p data
+kaggle datasets download -d konszer/cpl-datasets -p data --unzip
 ```
 
-Extract the archive and keep the image folders, class-name files, and split files together. Match the directory names below, which are read by the SAST loaders. Set `data_dir` to the **parent** of the dataset folders. For example, if Flowers102 is at `./data/Flowers102/`, set `data_dir: ./data`.
+If you download through the browser, extract the ZIP into `data/`. Move the dataset folders up one level if the ZIP adds a wrapper directory. Keep each dataset's images and metadata together.
 
-| Benchmark | Config prefix | Directory under `data_dir` |
-| --- | --- | --- |
-| Flowers102 | `flowers` | `Flowers102/` |
-| RESISC45 | `resisc` | `RESISC45/` |
-| DTD | `dtd` | `DTD/` |
-| EuroSAT | `eurosat` | `EuroSAT/` |
-| CUB-200-2011 | `cub` | `CUB/CUB_200_2011/` |
-| FGVC-Aircraft | `fgvc` | `FGVCAircraft/` |
+| Benchmark | Config prefix | Directory under `data/` | Expected contents |
+| --- | --- | --- | --- |
+| Flowers102 | `flowers` | `Flowers102/` | `train/`, `val/`, `test/`, the corresponding `.txt` split lists, and `class_names.txt` |
+| RESISC45 | `resisc` | `RESISC45/` | Image folders and `train.json`, `val.json`, `test.json` |
+| DTD | `dtd` | `DTD/` | `train/`, `val/`, `test/`, the corresponding `.txt` split lists, and `class_names.txt` |
+| EuroSAT | `eurosat` | `EuroSAT/` | `2750/`, `class_names.txt`, and `test.txt` |
+| CUB-200-2011 | `cub` | `CUB/CUB_200_2011/` | `images/`, `images.txt`, `image_class_labels.txt`, `train_test_split.txt`, and `classes.txt` |
+| FGVC-Aircraft | `fgvc` | `FGVCAircraft/` | `train/`, `val/`, `test/`, the corresponding `.txt` split lists, and `labels.txt` |
 
-The [dataset loaders](semilearn/datasets/cv_datasets) specify the exact filenames for each benchmark. For example, Flowers102 uses `class_names.txt` and the `train.txt`, `val.txt`, and `test.txt` split lists. RESISC45 uses JSON split files.
+If the extracted archive spells the RESISC45 directory `RESICS45`, rename it to `RESISC45`. With this layout, set `data_dir: ./data` in the YAML. The [Flowers102 training example](#training-and-evaluation) uses this layout directly.
 
 ## Training and evaluation
 
