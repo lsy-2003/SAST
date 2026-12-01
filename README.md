@@ -96,11 +96,13 @@ The training script runs evaluation and writes logs and checkpoints under `<save
 ## Citation
 
 ```bibtex
-@inproceedings{liu2026sast,
-  title     = {Stability-Aware Self-Training for {CLIP} under Cross-Modal Anchoring Mismatch},
-  author    = {Liu, Siyuan and Chen, Xinyang and Li, Xiucheng and Guan, Weili and Nie, Liqiang},
-  booktitle = {Advances in Neural Information Processing Systems},
-  year      = {2026},
-  url       = {https://openreview.net/forum?id=sKdtoMZXRC}
+@misc{liu2026sast,
+  title         = {Stability-Aware Self-Training for {CLIP} under Cross-Modal Anchoring Mismatch},
+  author        = {Liu, Siyuan and Chen, Xinyang and Li, Xiucheng and Guan, Weili and Nie, Liqiang},
+  year          = {2026},
+  eprint        = {2611.40942},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2611.40942}
 }
 ```
