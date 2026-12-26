@@ -1,9 +1,5 @@
 # Stability-Aware Self-Training for CLIP under Cross-Modal Anchoring Mismatch
 
-**NeurIPS 2026** · [Paper (OpenReview)](https://openreview.net/pdf?id=sKdtoMZXRC)
-
-Siyuan Liu, Xinyang Chen, Xiucheng Li, Weili Guan, Liqiang Nie
-
 This repository contains the implementation of **Stability-Aware Self-Training (SAST)** for adapting CLIP with limited target-domain supervision. SAST uses prediction histories to identify target samples with stable pseudo-labels. **Stability-Weighted Image Prototypes (SWIP)** use those samples to build class-wise visual anchors. A text-side refinement and an adaptive fusion rule combine the visual and textual predictions.
 
 ## Method overview
@@ -92,17 +88,3 @@ The training script runs evaluation and writes logs and checkpoints under `<save
 | [`semilearn/algorithms/SAST/`](semilearn/algorithms/SAST) | SAST variants, text refinement, and training diagnostics |
 | [`semilearn/datasets/cv_datasets/`](semilearn/datasets/cv_datasets) | Dataset loaders, attribute descriptions, and class splits |
 | [`semilearn/nets/clip/`](semilearn/nets/clip) | CLIP backbone and prompt-learning modules |
-
-## Citation
-
-```bibtex
-@misc{liu2026sast,
-  title         = {Stability-Aware Self-Training for {CLIP} under Cross-Modal Anchoring Mismatch},
-  author        = {Liu, Siyuan and Chen, Xinyang and Li, Xiucheng and Guan, Weili and Nie, Liqiang},
-  year          = {2026},
-  eprint        = {2611.40942},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.CV},
-  url           = {https://arxiv.org/abs/2611.40942}
-}
-```
