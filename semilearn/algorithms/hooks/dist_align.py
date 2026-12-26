@@ -173,24 +173,30 @@ class DistAlignHook(Hook):
     @torch.no_grad()
     def update(self, algorithm, current_epoch):
 
-        if current_epoch == self.last_update_epoch and self.align_matrix.sum() != 0:
+        if current_epoch == self.last_update_epoch:
             return
 
-        class_ratio = torch.ones(self.num_classes, device=self.align_matrix.device)
+        queue = getattr(algorithm, 'queue_pseudo_labels', None)
+        if queue is None or not algorithm.all_indices:
+            self.align_matrix.zero_()
+            return
 
-        if hasattr(algorithm, 'queue_pseudo_labels'):
+        # Each row is a ring. Only the last queue_counts writes are valid.
+        slots = torch.arange(queue.size(1), device=queue.device)
+        lengths = algorithm.queue_counts[:, None]
+        pointer = algorithm.queue_ptr[:, None]
+        age = (pointer - 1 - slots) % queue.size(1)
+        valid_labels = queue[age < lengths]
+        counts = torch.bincount(valid_labels, minlength=self.num_classes).float()
+        indices = algorithm.all_indices
+        maximum = counts[indices].max()
+        if maximum == 0:
+            self.last_update_epoch = current_epoch
+            self.align_matrix.zero_()
+            return
 
-            all_labels = algorithm.queue_pseudo_labels.view(-1)
-            counts = torch.bincount(all_labels, minlength=self.num_classes).float()
-
-            if algorithm.all_indices:
-                unseen_counts = counts[algorithm.all_indices]
-                max_val = unseen_counts.max()
-                if max_val > 0:
-                    for idx in algorithm.all_indices:
-                        class_ratio[idx] = counts[idx] / max_val
-                else:
-                    class_ratio[algorithm.all_indices] = 0.0
+        class_ratio = torch.ones_like(counts)
+        class_ratio[indices] = counts[indices] / maximum
 
         diff = (1.0 - class_ratio.min()) * pow(self.align_scale, 2)
 
