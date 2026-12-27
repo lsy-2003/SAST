@@ -41,3 +41,26 @@ class SASTThresholdingHook(Hook):
         max_probs = self.update(probs_x_ulb)
         mu_p = torch.max(self.prob_max_mu_t, torch.tensor(self.base_thresh, device=self.prob_max_mu_t.device))
         return max_probs.ge(mu_p)
+
+
+def make_scan_forward(model):
+    """Reuse MaPLe text features only within this fixed-weight evaluation pass."""
+    from semilearn.nets.clip.clip_nets import CLIPMapleWrapper
+
+    if isinstance(model, torch.nn.DataParallel) and len(model.device_ids) > 1:
+        return model  # DataParallel would split the class features across GPUs.
+    if not isinstance(getattr(model, "module", model), CLIPMapleWrapper):
+        return model
+
+    text_features = None
+
+    def forward(images, **kwargs):
+        nonlocal text_features
+        if model.training or torch.is_grad_enabled():
+            raise RuntimeError("Scan caching requires eval mode and disabled gradients")
+        outputs = model(images, scan_text_features=text_features, **kwargs)
+        if text_features is None:
+            text_features = outputs["text_feat"]
+        return outputs
+
+    return forward

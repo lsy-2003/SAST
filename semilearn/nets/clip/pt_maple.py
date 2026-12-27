@@ -89,6 +89,10 @@ class CustomCLIP(nn.Module):
         self.prompt_learner = MultiModalPromptLearner(cfg, classnames, clip_model, per_class_prompts)
         self.tokenized_prompts = self.prompt_learner.tokenized_prompts
 
+    def encode_image(self, image):
+        _, shared_ctx, _, deep_prompts = self.prompt_learner()
+        return self.image_encoder(image.float(), shared_ctx, deep_prompts)
+
     def forward(self, image):
         prompts, shared_ctx, deep_compound_prompts_text, deep_compound_prompts_vision = self.prompt_learner()
 

@@ -14,7 +14,7 @@ from semilearn.core.criterions import calculate_ece
 import torch.nn as nn
 from .schedulers import make_scheduler
 from .text_enhancer import generate_enhanced_prompts
-from .utils import SASTThresholdingHook
+from .utils import SASTThresholdingHook, make_scan_forward
 from semilearn.nets.clip.clip import tokenize
 from semilearn.core.utils import get_data_loader
 
@@ -163,6 +163,7 @@ class SASTTL(AlgorithmBase):
         self.print_fn(f"  > Curriculum Strategy: K grows from {k_min} to {k_max}. Current K = {current_k} (Progress: {progress:.1%})")
 
         self.model.eval()
+        scan_forward = make_scan_forward(self.model)
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
@@ -180,7 +181,7 @@ class SASTTL(AlgorithmBase):
             x = data.get('x_ulb_w', data.get('x')).cuda(self.gpu)
             idx = data['idx_ulb'].cuda(self.gpu)
 
-            outputs = self.model(x)
+            outputs = scan_forward(x)
             logits_text = outputs['logits_text']
 
             if self.image_prototypes is not None:
@@ -410,6 +411,7 @@ class SASTTL(AlgorithmBase):
 
         self.print_fn(f"Updating image prototypes (Seen:GT, Unseen:UL-Logic). Target K={current_k}. [Force Val Transform]")
         self.model.eval()
+        scan_forward = make_scan_forward(self.model)
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
@@ -442,7 +444,7 @@ class SASTTL(AlgorithmBase):
             for data in temp_lb_loader:
                 x = data['x_lb'].cuda(self.gpu)
                 y = data['y_lb'].cuda(self.gpu)
-                outputs = self.model(x, only_feat=True)
+                outputs = scan_forward(x, only_feat=True)
                 feats = outputs['feat'] if isinstance(outputs, dict) else outputs
                 for i in range(len(y)):
                     label = y[i].item()
@@ -460,7 +462,7 @@ class SASTTL(AlgorithmBase):
                 x = data.get('x_ulb_w', data.get('x')).cuda(self.gpu)
                 idx_ulb = data['idx_ulb']
 
-                outputs = self.model(x)
+                outputs = scan_forward(x)
                 feats_ulb = outputs['feat']
                 logits_text = outputs['logits_text']
 

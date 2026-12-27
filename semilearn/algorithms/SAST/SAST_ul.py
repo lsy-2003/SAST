@@ -20,7 +20,7 @@ from semilearn.core.criterions import CELoss
 import torch.nn as nn
 from .schedulers import make_scheduler
 from .text_enhancer import generate_enhanced_prompts
-from .utils import SASTThresholdingHook
+from .utils import SASTThresholdingHook, make_scan_forward
 from semilearn.nets.clip.clip import tokenize
 
 class AnchorDataset(Dataset):
@@ -186,6 +186,7 @@ class SASTUL(AlgorithmBase):
         self.print_fn(f"  > Curriculum: K grows {k_min}->{k_max}. Current K={current_k} (Progress: {progress:.1%})")
 
         self.model.eval()
+        scan_forward = make_scan_forward(self.model)
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
@@ -205,7 +206,7 @@ class SASTUL(AlgorithmBase):
             x = data.get('x_ulb_w', data.get('x')).cuda(self.gpu)
             idx = data['idx_ulb']
 
-            outputs = self.model(x)
+            outputs = scan_forward(x)
             logits_text = outputs['logits_text']
 
             if self.image_prototypes is not None:
@@ -330,7 +331,8 @@ class SASTUL(AlgorithmBase):
 
 
 
-            out_ulb_w = self.model(x_ulb_w)
+            with torch.no_grad():
+                out_ulb_w = self.model(x_ulb_w)
             feats_ulb_w = out_ulb_w['feat']
             logits_text_ulb_w = out_ulb_w['logits_text']
             norm_feats_w = F.normalize(feats_ulb_w, dim=-1)
@@ -555,6 +557,7 @@ class SASTUL(AlgorithmBase):
 
         self.print_fn(f"Updating image prototypes (Fusion + Curriculum). Target K={current_k} (Progress: {progress:.1%}). [Force Val Transform]")
         self.model.eval()
+        scan_forward = make_scan_forward(self.model)
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
@@ -585,7 +588,7 @@ class SASTUL(AlgorithmBase):
                     x_ulb_w = data.get('x_ulb_w', data.get('x'))
                     x_ulb = x_ulb_w.cuda(self.gpu)
 
-                    outputs = self.model(x_ulb)
+                    outputs = scan_forward(x_ulb)
                     feats_ulb = outputs['feat']
                     logits_text = outputs['logits_text']
 

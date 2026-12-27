@@ -139,11 +139,14 @@ class CLIPMapleWrapper(nn.Module):
         print("[CLIPMapleWrapper] Unfreezing Prompt Learner...")
         for param in self.inner_model.prompt_learner.parameters():
             param.requires_grad = True
-    def forward(self, x, **kwargs):
 
-        text_features, image_features = self.inner_model(x)
-
-        text_features = text_features / text_features.norm(dim=-1, keepdim=True)
+    def forward(self, x, scan_text_features=None, **kwargs):
+        if scan_text_features is None:
+            text_features, image_features = self.inner_model(x)
+            text_features = text_features / text_features.norm(dim=-1, keepdim=True)
+        else:
+            text_features = scan_text_features
+            image_features = self.inner_model.encode_image(x)
         image_features = image_features / image_features.norm(dim=-1, keepdim=True)
 
         logit_scale = self.logit_scale.exp()

@@ -21,7 +21,7 @@ from semilearn.core.criterions import CELoss
 import torch.nn as nn
 from .schedulers import make_scheduler
 from .text_enhancer import generate_enhanced_prompts
-from .utils import SASTThresholdingHook
+from .utils import SASTThresholdingHook, make_scan_forward
 from semilearn.nets.clip.clip import tokenize
 
 class AnchorDataset(Dataset):
@@ -213,7 +213,8 @@ class SAST(AlgorithmBase):
 
 
 
-            out_ulb_w = self.model(x_ulb_w)
+            with torch.no_grad():
+                out_ulb_w = self.model(x_ulb_w)
             feats_ulb_w = out_ulb_w['feat']
             logits_text_ulb_w = out_ulb_w['logits_text']
             norm_feats_w = F.normalize(feats_ulb_w, dim=-1)
@@ -506,6 +507,7 @@ class SAST(AlgorithmBase):
 
         self.print_fn(f"Updating image prototypes (Fusion + Curriculum). Target K={current_k} (Progress: {progress:.1%}). [Force Val Transform]")
         self.model.eval()
+        scan_forward = make_scan_forward(self.model)
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
@@ -540,7 +542,7 @@ class SAST(AlgorithmBase):
             )
             for data in temp_lb_loader:
                 x_lb, y_lb = data['x_lb'].cuda(self.gpu), data['y_lb'].cuda(self.gpu)
-                outputs = self.model(x_lb, only_feat=True)
+                outputs = scan_forward(x_lb, only_feat=True)
                 feats = outputs['feat']
                 for i in range(len(y_lb)):
                     label = y_lb[i].item()
@@ -557,7 +559,7 @@ class SAST(AlgorithmBase):
                     idx_ulb = data['idx_ulb']
                     x = data.get('x_ulb_w', data.get('x')).cuda(self.gpu)
 
-                    outputs = self.model(x)
+                    outputs = scan_forward(x)
                     feats = outputs['feat']
                     logits_text = outputs['logits_text']
 
@@ -911,6 +913,7 @@ class SAST(AlgorithmBase):
         self.print_fn(f"  > Curriculum: K grows {k_min}->{k_max}. Current K={current_k} (Progress: {progress:.1%})")
 
         self.model.eval()
+        scan_forward = make_scan_forward(self.model)
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
@@ -927,7 +930,7 @@ class SAST(AlgorithmBase):
             x = data.get('x_ulb_w', data.get('x')).cuda(self.gpu)
             idx = data['idx_ulb']
 
-            outputs = self.model(x)
+            outputs = scan_forward(x)
             logits_text = outputs['logits_text']
 
 
