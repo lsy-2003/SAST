@@ -33,7 +33,6 @@ uratio: 63
 hard_label: True
 eval_batch_size: 128
 
-model_dir: ./training_dynamics/eurosat/
 base_thresh: 0.98
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/eurosat.json
 anchor_num_end: 0.8

@@ -66,7 +66,6 @@ v11_attr_path: semilearn/datasets/cv_datasets/attr/flowers.json
 resume: false
 overwrite: false
 save_name: flowers_ssl_seed1
-model_dir: ./training_dynamics/flowers_ssl_seed1/
 ```
 
 Run the training command from the repository root.
@@ -75,7 +74,7 @@ Run the training command from the repository root.
 CUDA_VISIBLE_DEVICES=0 python train.py --c config/classic_cv/SAST/flowers_local.yaml --gpu 0 --seed 1
 ```
 
-For other runs, use the matching YAML and attribute JSON file. Use a distinct `save_name` and `model_dir` for each seed. The shipped YAML files may contain machine-specific paths and enable overwriting. YAML values take precedence over matching command-line options.
+For other runs, use the matching YAML and attribute JSON file. Use a distinct `save_name` for each seed. The shipped YAML files may contain machine-specific paths and enable overwriting. YAML values take precedence over matching command-line options.
 
 The training script runs evaluation and writes logs and checkpoints under `<save_dir>/<save_name>/`. The paper reports averages over three seeds. UL and SSL use top-1 accuracy. TRZSL reports seen and unseen top-1 accuracy and their harmonic mean. The seen/unseen class splits are in [`split.json`](semilearn/datasets/cv_datasets/split.json).
 

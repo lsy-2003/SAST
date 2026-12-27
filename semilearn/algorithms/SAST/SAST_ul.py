@@ -60,7 +60,6 @@ class SASTUL(AlgorithmBase):
         self.use_hard_label = args.hard_label
         self.queue_size = args.queue_size
         self.warm_up_iter = args.warm_up_iter
-        self.model_dir = args.model_dir
 
         self.consistency_penalty = args.consistency_penalty
 
@@ -963,7 +962,6 @@ class SASTUL(AlgorithmBase):
             SSL_Argument('--ema_p', float, 0.99),
             SSL_Argument('--per_class', str2bool, False),
             SSL_Argument('--queue_size', int, 50),
-            SSL_Argument('--model_dir', str, None),
             SSL_Argument('--warm_up_iter', int, 225),
             SSL_Argument('--k', int, 8),
 

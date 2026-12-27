@@ -56,7 +56,6 @@ class SASTTL(AlgorithmBase):
 
         self.queue_size = args.queue_size
         self.warm_up_iter = args.warm_up_iter
-        self.model_dir = args.model_dir
 
         self.consistency_penalty = args.consistency_penalty
         self.image_prototypes = None
@@ -1003,7 +1002,6 @@ class SASTTL(AlgorithmBase):
             SSL_Argument('--ema_p', float, 0.99),
             SSL_Argument('--per_class', str2bool, False),
             SSL_Argument('--queue_size', int, 50),
-            SSL_Argument('--model_dir', str, None),
             SSL_Argument('--warm_up_iter', int, 2048),
 
             SSL_Argument('--base_thresh', float, 0.95),

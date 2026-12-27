@@ -34,7 +34,6 @@ layer_decay: 1.0
 uratio: 7
 hard_label: True
 eval_batch_size: 128
-model_dir: ./training_dynamics/eurosat_ul/
 base_thresh: 0.9
 v11_attr_path: semilearn/datasets/cv_datasets/attr/eurosat.json
 anchor_num_end: 0.8

@@ -30,7 +30,6 @@ layer_decay: 1.0
 uratio: 7
 hard_label: True
 eval_batch_size: 128
-model_dir: ./training_dynamics/resisc/
 base_thresh: 0.85
 prototype_ulb_ratio_start: 6
 prototype_ulb_ratio_end: 8

@@ -3,10 +3,8 @@ import torch
 import torch.nn as nn
 import copy
 from . import clip
-from .simple_tokenizer import SimpleTokenizer as _Tokenizer
 from .pt_encoders import TextEncoder, CustomImageEncoder
 
-_tokenizer = _Tokenizer()
 
 class MultiModalPromptLearner(nn.Module):
     def __init__(self, cfg, classnames, clip_model, per_class_prompts=None):
