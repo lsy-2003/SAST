@@ -21,16 +21,13 @@ num_eval_iter: 159
 warm_up_iter: 159
 batch_size: 16
 num_workers: 0
-uratio: 1
 optim: SGD
 lr: 0.02
 momentum: 0.9
 weight_decay: 0.05
 layer_decay: 1.0
-hard_label: True
 eval_batch_size: 128
 model_dir: ./training_dynamics/fgvc_tl/
 base_thresh: 0.7
-sigma: 1.0
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/fgvc.json
 anchor_num_end: 0.2

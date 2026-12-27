@@ -32,6 +32,4 @@ hard_label: True
 eval_batch_size: 128
 model_dir: ./training_dynamics/dtd_ul/
 base_thresh: 0.85
-sigma: 1.0
-enable_analysis_logging: True
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/dtd.json

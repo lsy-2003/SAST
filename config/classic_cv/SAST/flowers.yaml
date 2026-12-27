@@ -30,8 +30,5 @@ hard_label: True
 eval_batch_size: 128
 model_dir: ./training_dynamics/flowers/
 base_thresh: 0.9
-sigma: 1.0
-enable_analysis_logging: True
-fusion_T: 1
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/flowers.json
 amp: False

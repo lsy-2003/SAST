@@ -43,7 +43,6 @@ def get_config(config):
     parser.add_argument('--eval_batch_size', type=int, default=16,
                         help='batch size of evaluation data loader (it does not affect the accuracy)')
     parser.add_argument('--ema_m', type=float, default=0.999, help='ema momentum for eval_model')
-    parser.add_argument('--ulb_loss_ratio', type=float, default=1.0)
 
     '''
     Optimizer configurations

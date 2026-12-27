@@ -103,7 +103,6 @@ def get_config():
     parser.add_argument(
         "--ema_m", type=float, default=0.999, help="ema momentum for eval_model"
     )
-    parser.add_argument("--ulb_loss_ratio", type=float, default=1.0)
 
     """
     Optimizer configurations

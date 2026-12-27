@@ -12,7 +12,7 @@ import pandas as pd
 from collections import Counter
 from semilearn.core.algorithmbase import AlgorithmBase
 from semilearn.core.utils import ALGORITHMS
-from semilearn.algorithms.hooks import PseudoLabelingHook, DistAlignEMAHook, DistAlignHook
+from semilearn.algorithms.hooks import PseudoLabelingHook, DistAlignHook
 from semilearn.algorithms.utils import SSL_Argument, str2bool, concat_all_gather
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
 from semilearn.core.criterions import calculate_ece
@@ -59,15 +59,9 @@ class SAST(AlgorithmBase):
     def __init__(self, args, net_builder, tb_log=None, logger=None):
 
         self.use_hard_label = args.hard_label
-        self.dist_align = args.dist_align
-        self.dist_uniform = args.dist_uniform
-        self.ema_p = args.ema_p
-        self.per_class = args.per_class
         self.queue_size = args.queue_size
         self.warm_up_iter = args.warm_up_iter
         self.model_dir = args.model_dir
-        self.base_thresh = args.base_thresh
-        self.sigma = args.sigma
 
         self.consistency_penalty = args.consistency_penalty
 
@@ -88,10 +82,8 @@ class SAST(AlgorithmBase):
         self.queue_pseudo_labels_image = torch.zeros((self.num_data, self.queue_size), dtype=torch.long).cuda(self.gpu)
         self.queue_counts = torch.zeros(self.num_data, dtype=torch.long).cuda(self.gpu)
 
-        self.correctness_ = {}
         self.image_prototypes = None
         self.text_prototypes = None
-        self.eval_w_history = []
 
     def set_optimizer(self):
         for name, param in self.model.named_parameters():
@@ -161,12 +153,11 @@ class SAST(AlgorithmBase):
 
 
     @torch.no_grad()
-    def update_bank(self, ulb_idxs, pseudo_labels, y_max_probs, logits, text_labels, image_labels):
+    def update_bank(self, ulb_idxs, pseudo_labels, text_labels, image_labels):
 
         if self.distributed and self.world_size > 1:
             ulb_idxs = concat_all_gather(ulb_idxs)
             pseudo_labels = concat_all_gather(pseudo_labels)
-            logits = concat_all_gather(logits)
             text_labels = concat_all_gather(text_labels)
             image_labels = concat_all_gather(image_labels)
 
@@ -186,8 +177,6 @@ class SAST(AlgorithmBase):
 
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
-
-        target_text_proto = self.text_prototypes.to(self.gpu)
 
         target_img_proto = None
         if self.image_prototypes is not None:
@@ -249,23 +238,16 @@ class SAST(AlgorithmBase):
                     fusion_out_w = self._dynamic_fusion_logic(logits_text_ulb_w, logits_image_ulb_w,
                                                                 rel_text_w, rel_image_w)
                     logits_ensemble_ulb_w = fusion_out_w['fused_logits']
-                    log_w_text = fusion_out_w['w_text']
                 else:
                     logits_ensemble_ulb_w = logits_text_ulb_w
                     rel_text_w = torch.ones_like(y_ulb, dtype=torch.float)
                     rel_image_w = torch.zeros_like(y_ulb, dtype=torch.float)
-                    log_w_text = torch.ones_like(y_ulb, dtype=torch.float)
 
-            self.update_bank(idx_ulb,
-                             torch.argmax(logits_ensemble_ulb_w, dim=-1),
-                             torch.max(self.compute_prob(logits_ensemble_ulb_w), dim=-1)[0],
-                             logits_ensemble_ulb_w,
-                             pred_text_w,
-                             pred_image_w)
+            teacher_targets_full_hard = torch.argmax(logits_ensemble_ulb_w.detach(), dim=-1)
+            self.update_bank(idx_ulb, teacher_targets_full_hard, pred_text_w, pred_image_w)
 
             easy_mask = self.call_hook("masking", "MaskingHook",
                                                        logits_x_ulb=logits_ensemble_ulb_w,
-                                                       sigma=self.sigma,
                                                        softmax_x_ulb=True)
 
 
@@ -287,7 +269,6 @@ class SAST(AlgorithmBase):
                 logits_ensemble_ulb_s = logits_text_ulb_s
 
 
-            teacher_targets_full_hard = torch.argmax(logits_ensemble_ulb_w.detach(), dim=-1)
             easy_unsup_loss = torch.tensor(0.0, device=self.gpu)
 
             if DA_hook:
@@ -878,7 +859,6 @@ class SAST(AlgorithmBase):
                     rel_image_instant
                 )
                 if not self.model.training:
-                    self.eval_w_history.extend(fusion_output['w_text'].detach().cpu().numpy().flatten().tolist())
                     logits = fusion_output['fused_logits']
 
                     loss = F.cross_entropy(logits, y, reduction="mean", ignore_index=-1)
@@ -1037,14 +1017,11 @@ class SAST(AlgorithmBase):
             SSL_Argument('--hard_label', str2bool, True),
             SSL_Argument('--ema_p', float, 0.99),
             SSL_Argument('--per_class', str2bool, False),
-            SSL_Argument('--dist_align', str2bool, True),
-            SSL_Argument('--dist_uniform', str2bool, True),
             SSL_Argument('--queue_size', int, 50),
             SSL_Argument('--model_dir', str, None),
             SSL_Argument('--warm_up_iter', int, 2048),
 
             SSL_Argument('--base_thresh', float, 0.95),
-            SSL_Argument('--sigma', float, 1),
             SSL_Argument('--consistency_penalty', float, 0.1),
 
             SSL_Argument('--v11_attr_path', str, 'Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/cub.json',

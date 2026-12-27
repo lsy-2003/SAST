@@ -11,7 +11,7 @@ from collections import Counter
 import itertools
 from semilearn.core.algorithmbase import AlgorithmBase
 from semilearn.core.utils import ALGORITHMS
-from semilearn.algorithms.hooks import PseudoLabelingHook, DistAlignEMAHook, DistAlignHook
+from semilearn.algorithms.hooks import PseudoLabelingHook, DistAlignHook
 from semilearn.algorithms.utils import SSL_Argument, str2bool, concat_all_gather
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
 from semilearn.core.criterions import calculate_ece
@@ -58,15 +58,9 @@ class SASTUL(AlgorithmBase):
     def __init__(self, args, net_builder, tb_log=None, logger=None):
 
         self.use_hard_label = args.hard_label
-        self.dist_align = args.dist_align
-        self.dist_uniform = args.dist_uniform
-        self.ema_p = args.ema_p
-        self.per_class = args.per_class
         self.queue_size = args.queue_size
         self.warm_up_iter = args.warm_up_iter
         self.model_dir = args.model_dir
-        self.base_thresh = args.base_thresh
-        self.sigma = args.sigma
 
         self.consistency_penalty = args.consistency_penalty
 
@@ -164,11 +158,10 @@ class SASTUL(AlgorithmBase):
                     self.text_prototypes = None
 
     @torch.no_grad()
-    def update_bank(self, ulb_idxs, pseudo_labels, y_max_probs, logits, text_labels, image_labels):
+    def update_bank(self, ulb_idxs, pseudo_labels, text_labels, image_labels):
         if self.distributed and self.world_size > 1:
             ulb_idxs = concat_all_gather(ulb_idxs)
             pseudo_labels = concat_all_gather(pseudo_labels)
-            logits = concat_all_gather(logits)
             text_labels = concat_all_gather(text_labels)
             image_labels = concat_all_gather(image_labels)
 
@@ -310,8 +303,6 @@ class SASTUL(AlgorithmBase):
         model_to_use = self.model.module if hasattr(self.model, 'module') else self.model
         logit_scale = model_to_use.logit_scale.exp()
 
-        target_text_proto = self.text_prototypes.to(self.gpu)
-
         target_img_proto = None
         if self.image_prototypes is not None:
             target_img_proto = self.image_prototypes.detach().to(self.gpu)
@@ -368,16 +359,11 @@ class SASTUL(AlgorithmBase):
                     rel_image_w = torch.zeros_like(y_ulb, dtype=torch.float)
 
 
-            self.update_bank(idx_ulb,
-                             torch.argmax(logits_ensemble_ulb_w, dim=-1),
-                             torch.max(self.compute_prob(logits_ensemble_ulb_w), dim=-1)[0],
-                             logits_ensemble_ulb_w,
-                             pred_text_w,
-                             pred_image_w)
+            teacher_targets_full_hard = torch.argmax(logits_ensemble_ulb_w.detach(), dim=-1)
+            self.update_bank(idx_ulb, teacher_targets_full_hard, pred_text_w, pred_image_w)
 
             easy_mask = self.call_hook("masking", "MaskingHook",
                                                        logits_x_ulb=logits_ensemble_ulb_w,
-                                                       sigma=self.sigma,
                                                        softmax_x_ulb=True)
 
             out_ulb_s = self.model(x_ulb_s)
@@ -395,8 +381,6 @@ class SASTUL(AlgorithmBase):
             else:
                 logits_ensemble_ulb_s = logits_text_ulb_s
 
-
-            teacher_targets_full_hard = torch.argmax(logits_ensemble_ulb_w.detach(), dim=-1)
 
             if DA_hook:
                 logits_ensemble_ulb_s = DA_hook.adjust_logits(logits_ensemble_ulb_s, teacher_targets_full_hard)
@@ -978,8 +962,6 @@ class SASTUL(AlgorithmBase):
             SSL_Argument('--hard_label', str2bool, True),
             SSL_Argument('--ema_p', float, 0.99),
             SSL_Argument('--per_class', str2bool, False),
-            SSL_Argument('--dist_align', str2bool, True),
-            SSL_Argument('--dist_uniform', str2bool, True),
             SSL_Argument('--queue_size', int, 50),
             SSL_Argument('--model_dir', str, None),
             SSL_Argument('--warm_up_iter', int, 225),
@@ -988,7 +970,6 @@ class SASTUL(AlgorithmBase):
             SSL_Argument('--base_thresh', float, 0.95),
             SSL_Argument('--prototype_ulb_ratio_start', float, 6.0),
             SSL_Argument('--prototype_ulb_ratio_end', float, 8.0),
-            SSL_Argument('--sigma', float, 1),
 
             SSL_Argument('--consistency_penalty', float, 0.1),
 

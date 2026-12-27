@@ -64,7 +64,7 @@ def _handle_errors(errors):
 
 ALL_MODULES = [
 
-    ('semilearn.algorithms', ['SAST', 'SAST_ul']),
+    ('semilearn.algorithms', ['SAST']),
 ]
 
 

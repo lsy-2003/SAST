@@ -7,7 +7,7 @@ import pandas as pd
 import itertools
 from semilearn.core.algorithmbase import AlgorithmBase
 from semilearn.core.utils import ALGORITHMS
-from semilearn.algorithms.hooks import PseudoLabelingHook, DistAlignHook
+from semilearn.algorithms.hooks import DistAlignHook
 from semilearn.algorithms.utils import SSL_Argument, str2bool, concat_all_gather
 from sklearn.metrics import accuracy_score
 from semilearn.core.criterions import calculate_ece
@@ -54,16 +54,9 @@ class SASTTL(AlgorithmBase):
 
     def __init__(self, args, net_builder, tb_log=None, logger=None, **kwargs):
 
-        self.use_hard_label = args.hard_label
-        self.dist_align = args.dist_align
-        self.dist_uniform = args.dist_uniform
-        self.ema_p = args.ema_p
-        self.per_class = args.per_class
         self.queue_size = args.queue_size
         self.warm_up_iter = args.warm_up_iter
         self.model_dir = args.model_dir
-        self.base_thresh = args.base_thresh
-        self.sigma = args.sigma
 
         self.consistency_penalty = args.consistency_penalty
         self.image_prototypes = None
@@ -152,7 +145,6 @@ class SASTTL(AlgorithmBase):
 
     def set_hooks(self):
         super().set_hooks()
-        self.register_hook(PseudoLabelingHook(), "PseudoLabelingHook")
         self.register_hook(SASTThresholdingHook(num_classes=self.num_classes, momentum=self.args.ema_p, per_class=self.args.per_class, base_thresh=self.args.base_thresh), "MaskingHook")
         self.register_hook(DistAlignHook(num_classes=self.num_classes, align_scale=self.args.align_scale), "DistAlignHook")
         if self.consistency_penalty > 0:
@@ -367,13 +359,11 @@ class SASTTL(AlgorithmBase):
                 logits_ensemble_ulb_w[:, self.seen_indices] = -1e4
                 teacher_targets = torch.argmax(logits_ensemble_ulb_w, dim=-1)
 
-                self.update_bank(idx_ulb, teacher_targets,
-                                 torch.max(self.compute_prob(logits_ensemble_ulb_w), dim=-1)[0],
-                                 logits_ensemble_ulb_w, pred_text_w, pred_image_w)
+                self.update_bank(idx_ulb, teacher_targets, pred_text_w, pred_image_w)
 
             easy_mask = self.call_hook("masking", "MaskingHook",
                                        logits_x_ulb=logits_ensemble_ulb_w,
-                                       sigma=self.sigma, softmax_x_ulb=True)
+                                       softmax_x_ulb=True)
 
             out_ulb_s = self.model(x_ulb_s)
             logits_text_ulb_s = out_ulb_s['logits_text']
@@ -744,12 +734,11 @@ class SASTTL(AlgorithmBase):
             self.text_prototypes = self.text_prototypes.to(self.gpu)
 
     @torch.no_grad()
-    def update_bank(self, ulb_idxs, pseudo_labels, y_max_probs, logits, text_labels, image_labels):
+    def update_bank(self, ulb_idxs, pseudo_labels, text_labels, image_labels):
 
         if self.distributed and self.world_size > 1:
             ulb_idxs = concat_all_gather(ulb_idxs)
             pseudo_labels = concat_all_gather(pseudo_labels)
-            logits = concat_all_gather(logits)
             text_labels = concat_all_gather(text_labels)
             image_labels = concat_all_gather(image_labels)
 
@@ -1011,17 +1000,13 @@ class SASTTL(AlgorithmBase):
     @staticmethod
     def get_argument():
         return [
-            SSL_Argument('--hard_label', str2bool, True),
             SSL_Argument('--ema_p', float, 0.99),
             SSL_Argument('--per_class', str2bool, False),
-            SSL_Argument('--dist_align', str2bool, True),
-            SSL_Argument('--dist_uniform', str2bool, True),
             SSL_Argument('--queue_size', int, 50),
             SSL_Argument('--model_dir', str, None),
             SSL_Argument('--warm_up_iter', int, 2048),
 
             SSL_Argument('--base_thresh', float, 0.95),
-            SSL_Argument('--sigma', float, 1),
 
             SSL_Argument('--consistency_penalty', float, 0.1),
 
