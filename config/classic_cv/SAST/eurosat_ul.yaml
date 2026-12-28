@@ -18,9 +18,9 @@ net_from_name: False
 amp: False
 
 epoch: 50
-num_train_iter: 24150 
-num_eval_iter: 483 
-warm_up_iter: 483 
+num_train_iter: 39300
+num_eval_iter: 786
+warm_up_iter: 786
 batch_size: 4
 num_workers: 4
 

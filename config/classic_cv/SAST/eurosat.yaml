@@ -17,9 +17,9 @@ net: clip_maple_vit_b_32
 net_from_name: False
 amp: False
 epoch: 50
-num_train_iter: 21450
-num_eval_iter: 429 
-warm_up_iter: 429
+num_train_iter: 17500
+num_eval_iter: 350
+warm_up_iter: 350
 batch_size: 1 
 num_workers: 4
 
