@@ -1,8 +1,5 @@
-
-
-import os, json
-import glob
-import numpy as np
+import json
+from pathlib import Path
 from torchvision import transforms
 from .datasetbase import BasicDataset
 from semilearn.datasets.augmentation import RandAugment
@@ -24,18 +21,39 @@ CORRECTION_DICT = {
     "forest": "Forest",
 }
 
-def get_eurosat(args, alg, name, num_labels, num_classes, data_dir='./data', include_lb_to_ulb=True):
 
-    dataset_root_parent = os.path.join(data_dir, 'EuroSAT')
-    image_root = os.path.join(dataset_root_parent, '2750')
+def _load_splits(data_dir):
+    root = Path(data_dir) / "EuroSAT"
+    image_root = (root / "2750").resolve()
+    classnames = [name.strip() for name in (root / "class_names.txt").read_text().splitlines()]
 
-    print(f"Loading EuroSAT data from: {image_root}")
+    test_paths, test_targets = [], []
+    with (root / "test.txt").open() as manifest:
+        for line in manifest:
+            if not line.strip():
+                continue
+            path, target = line.split()
+            test_paths.append(str((image_root / path.split("@", 1)[-1]).resolve()))
+            test_targets.append(int(target))
 
+    # Filter the training candidates before UL/SSL sampling or the TL class split.
+    test_set = set(test_paths)
+    train_paths, train_targets = [], []
+    for target, name in enumerate(classnames):
+        folder = image_root / CORRECTION_DICT[name]
+        for path in sorted(folder.glob("*.jpg")):
+            path = str(path.resolve())
+            if path not in test_set:
+                train_paths.append(path)
+                train_targets.append(target)
+
+    return train_paths, train_targets, test_paths, test_targets, classnames
+
+
+def _transforms(args):
     crop_size = args.img_size
 
-
     interpolation = InterpolationMode.BICUBIC
-
 
     transform_weak = transforms.Compose([
         transforms.Resize((crop_size, crop_size), interpolation=interpolation),
@@ -57,83 +75,16 @@ def get_eurosat(args, alg, name, num_labels, num_classes, data_dir='./data', inc
         transforms.ToTensor(),
         transforms.Normalize(CLIP_MEAN, CLIP_STD)
     ])
-
-    class_names_path = os.path.join(dataset_root_parent, 'class_names.txt')
-    if not os.path.exists(class_names_path):
-        raise FileNotFoundError(f"class_names.txt not found at {class_names_path}")
-
-    with open(class_names_path) as f:
-        classnames = [line.strip() for line in f.readlines()]
-
-    classname_to_idx = {name: i for i, name in enumerate(classnames)}
-
-    folder_to_classname = {v: k for k, v in CORRECTION_DICT.items()}
-
-    all_train_paths = []
-    all_train_targets = []
-
-    if not os.path.exists(image_root):
-        raise FileNotFoundError(f"Image root not found: {image_root}")
-
-    for folder_name in os.listdir(image_root):
-        folder_path = os.path.join(image_root, folder_name)
-        if not os.path.isdir(folder_path):
-            continue
-
-        if folder_name not in folder_to_classname:
-            print(f"Skipping unknown folder: {folder_name}")
-            continue
-
-        target_class_name = folder_to_classname[folder_name]
-
-        if target_class_name not in classname_to_idx:
-            print(f"Warning: Class name '{target_class_name}' derived from folder '{folder_name}' is not in class_names.txt")
-            continue
-
-        class_idx = classname_to_idx[target_class_name]
-
-        class_paths = glob.glob(os.path.join(folder_path, '*.jpg'))
-
-        all_train_paths.extend(class_paths)
-        all_train_targets.extend([class_idx] * len(class_paths))
-
-    print(f"Total images loaded: {len(all_train_paths)}")
-    if len(all_train_paths) == 0:
-        raise RuntimeError("No images loaded! Check folder names vs correction_dict keys.")
-
-    test_paths = []
-    test_targets = []
-    test_txt_path = os.path.join(dataset_root_parent, 'test.txt')
-
-    if os.path.exists(test_txt_path):
-        with open(test_txt_path, 'r') as f:
-            for line in f:
-                line = line.strip()
-                if not line: continue
-                parts = line.split()
-                path_part = parts[0]
-                if '@' in path_part: path_part = path_part.split('@')[1]
-
-                full_path = os.path.join(image_root, path_part)
-                test_paths.append(full_path)
-
-                if len(parts) > 1:
-                    test_targets.append(int(parts[1]))
-                else:
-                    test_targets.append(-1)
-    else:
-        print("Warning: test.txt not found.")
-
-    all_train_paths = np.array(all_train_paths)
-    all_train_targets = np.array(all_train_targets, dtype=int)
-    test_paths = np.array(test_paths)
-    test_targets = np.array(test_targets, dtype=int)
+    return transform_weak, transform_strong, transform_val
 
 
+def get_eurosat(args, alg, name, num_labels, num_classes, data_dir='./data', include_lb_to_ulb=True):
+    train_paths, train_targets, test_paths, test_targets, classnames = _load_splits(data_dir)
+    transform_weak, transform_strong, transform_val = _transforms(args)
     lb_data, lb_targets, ulb_data, ulb_targets = split_ssl_data(
         args,
-        all_train_paths,
-        all_train_targets,
+        train_paths,
+        train_targets,
         num_classes,
         lb_num_labels=num_labels,
         ulb_num_labels=args.ulb_num_labels,
@@ -149,124 +100,29 @@ def get_eurosat(args, alg, name, num_labels, num_classes, data_dir='./data', inc
     ulb_dset = BasicDataset(alg=alg, data=ulb_data, targets=ulb_targets, num_classes=num_classes,
                             transform=transform_weak, is_ulb=True, strong_transform=transform_strong)
 
-    if len(test_paths) > 0:
-        eval_dset = BasicDataset(alg=alg, data=test_paths, targets=test_targets, num_classes=num_classes,
-                                 transform=transform_val, is_ulb=False)
-        test_dset = BasicDataset(alg=alg, data=test_paths, targets=test_targets, num_classes=num_classes,
-                                 transform=transform_val, is_ulb=False)
-    else:
-
-        eval_dset = BasicDataset(alg=alg, data=lb_data, targets=lb_targets, num_classes=num_classes,
-                                 transform=transform_val, is_ulb=False)
-        test_dset = eval_dset
-
-    print(f"EuroSAT loaded correctly. Maps: Folder->Class Name->Index.")
-    print(f"#Labeled: {len(lb_dset)} #Unlabeled: {len(ulb_dset)} #Val: {len(eval_dset)} ")
-
+    eval_dset = BasicDataset(alg=alg, data=test_paths, targets=test_targets, num_classes=num_classes,
+                             transform=transform_val, is_ulb=False)
+    test_dset = BasicDataset(alg=alg, data=test_paths, targets=test_targets, num_classes=num_classes,
+                             transform=transform_val, is_ulb=False)
+    print(f"[EuroSAT] #Labeled: {len(lb_dset)}, #Unlabeled: {len(ulb_dset)}, #Test: {len(test_dset)}")
     return lb_dset, ulb_dset, eval_dset, test_dset, classnames
 
+
 def get_eurosat_tl(args, alg, name, num_classes, data_dir='./data'):
-    dataset_root_parent = os.path.join(data_dir, 'EuroSAT')
-    image_root = os.path.join(dataset_root_parent, '2750')
-
-    crop_size = args.img_size
-
-
-    interpolation = InterpolationMode.BICUBIC
-
-
-    transform_weak = transforms.Compose([
-        transforms.Resize((crop_size, crop_size), interpolation=interpolation),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.ToTensor(),
-        transforms.Normalize(CLIP_MEAN, CLIP_STD)
-    ])
-
-    transform_strong = transforms.Compose([
-        transforms.Resize((crop_size, crop_size), interpolation=interpolation),
-        transforms.RandomHorizontalFlip(p=0.5),
-        RandAugment(3, 5),
-        transforms.ToTensor(),
-        transforms.Normalize(CLIP_MEAN, CLIP_STD)
-    ])
-
-    transform_val = transforms.Compose([
-        transforms.Resize((crop_size, crop_size), interpolation=interpolation),
-        transforms.ToTensor(),
-        transforms.Normalize(CLIP_MEAN, CLIP_STD)
-    ])
-
-    class_names_path = os.path.join(dataset_root_parent, 'class_names.txt')
-    if not os.path.exists(class_names_path):
-        raise FileNotFoundError(f"class_names.txt not found at {class_names_path}")
-
-    with open(class_names_path) as f:
-        classnames = [line.strip() for line in f.readlines()]
+    train_paths, train_targets, test_paths, test_targets, classnames = _load_splits(data_dir)
+    transform_weak, transform_strong, transform_val = _transforms(args)
     classname_to_idx = {name: i for i, name in enumerate(classnames)}
 
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    split_path = os.path.join(current_dir, 'split.json')
-
-    if not os.path.exists(split_path):
-        raise FileNotFoundError(f"split.json not found at {split_path}")
-
-    with open(split_path, 'r') as f:
-        split_config = json.load(f)
-
-    if 'eurosat' not in split_config:
-        raise ValueError(f"Dataset key 'eurosat' not found in split.json.")
-
-    seen_classes = set(split_config['eurosat']['seen'])
-    unseen_classes = set(split_config['eurosat']['unseen'])
-
-    seen_indices = set(classname_to_idx[c] for c in seen_classes if c in classname_to_idx)
-    unseen_indices = set(classname_to_idx[c] for c in unseen_classes if c in classname_to_idx)
-
-    folder_to_classname = {v: k for k, v in CORRECTION_DICT.items()}
-
-    all_train_paths = []
-    all_train_targets = []
-
-    if not os.path.exists(image_root):
-        raise FileNotFoundError(f"Image root not found: {image_root}")
-
-    for folder_name in os.listdir(image_root):
-        folder_path = os.path.join(image_root, folder_name)
-        if not os.path.isdir(folder_path): continue
-        if folder_name not in folder_to_classname: continue
-
-        target_class_name = folder_to_classname[folder_name]
-        if target_class_name not in classname_to_idx: continue
-
-        class_idx = classname_to_idx[target_class_name]
-        class_paths = glob.glob(os.path.join(folder_path, '*.jpg'))
-
-        all_train_paths.extend(class_paths)
-        all_train_targets.extend([class_idx] * len(class_paths))
-
-    test_paths = []
-    test_targets = []
-    test_txt_path = os.path.join(dataset_root_parent, 'test.txt')
-
-    if os.path.exists(test_txt_path):
-        with open(test_txt_path, 'r') as f:
-            for line in f:
-                line = line.strip()
-                if not line: continue
-                parts = line.split()
-                path_part = parts[0]
-                if '@' in path_part: path_part = path_part.split('@')[1]
-                full_path = os.path.join(image_root, path_part)
-                test_paths.append(full_path)
-                if len(parts) > 1:
-                    test_targets.append(int(parts[1]))
-                else:
-                    test_targets.append(-1)
+    split_config = json.loads(Path(__file__).with_name("split.json").read_text())["eurosat"]
+    seen_classes = split_config["seen"]
+    unseen_classes = split_config["unseen"]
+    seen_indices = {classname_to_idx[name] for name in seen_classes}
+    unseen_indices = {classname_to_idx[name] for name in unseen_classes}
 
     lb_data, lb_targets = [], []
     ulb_data, ulb_targets = [], []
 
-    for path, target in zip(all_train_paths, all_train_targets):
+    for path, target in zip(train_paths, train_targets):
         if target in seen_indices:
             lb_data.append(path)
             lb_targets.append(target)
