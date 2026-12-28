@@ -18,15 +18,15 @@ net_from_name: False
 amp: False
 
 epoch: 50
-num_train_iter: 39300
-num_eval_iter: 786
-warm_up_iter: 786
-batch_size: 4
+num_train_iter: 19650
+num_eval_iter: 393
+warm_up_iter: 393
+batch_size: 8
 num_workers: 4
 
 
 optim: SGD
-lr: 0.02 
+lr: 0.04
 momentum: 0.9 
 weight_decay: 0.05
 layer_decay: 1.0
@@ -34,6 +34,6 @@ layer_decay: 1.0
 uratio: 7
 hard_label: True
 eval_batch_size: 128
-base_thresh: 0.9
+base_thresh: 0.98
 v11_attr_path: semilearn/datasets/cv_datasets/attr/eurosat.json
 anchor_num_end: 0.6
