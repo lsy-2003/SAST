@@ -777,6 +777,10 @@ class SASTTL(AlgorithmBase):
         rel_text = torch.where(counts < 2, neutral_reliability, rel_text)
         rel_image = torch.where(counts < 2, neutral_reliability, rel_image)
 
+        if self.it <= self.warm_up_iter:
+            rel_text = torch.ones_like(rel_text)
+            rel_image = torch.zeros_like(rel_image)
+
         return rel_text, rel_image
 
     def _dynamic_fusion_logic(self, logits_text, logits_image, rel_text_hist, rel_image_hist):
