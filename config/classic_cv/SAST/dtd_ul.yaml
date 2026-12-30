@@ -30,5 +30,6 @@ layer_decay: 1.0
 uratio: 7
 hard_label: True
 eval_batch_size: 128
-base_thresh: 0.85
+base_thresh: 0.8
+anchor_num_end: 0.2
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/dtd.json

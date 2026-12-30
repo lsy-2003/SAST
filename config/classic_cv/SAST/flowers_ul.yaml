@@ -28,6 +28,7 @@ layer_decay: 1.0
 uratio: 1
 hard_label: True
 eval_batch_size: 128
-base_thresh: 0.9
+base_thresh: 0.85
+anchor_num_end: 0.8
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/flowers.json
 amp: False
