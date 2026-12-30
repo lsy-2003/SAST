@@ -27,6 +27,6 @@ momentum: 0.9
 weight_decay: 0.05
 layer_decay: 1.0
 eval_batch_size: 128
-base_thresh: 0.7
+base_thresh: 0.6
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/fgvc.json
 anchor_num_end: 0.2
