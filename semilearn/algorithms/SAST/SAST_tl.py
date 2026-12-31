@@ -3,7 +3,6 @@ import os
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 import numpy as np
-import pandas as pd
 import itertools
 from semilearn.core.algorithmbase import AlgorithmBase
 from semilearn.core.utils import ALGORITHMS
@@ -14,6 +13,7 @@ from semilearn.core.criterions import calculate_ece
 import torch.nn as nn
 from .schedulers import make_scheduler
 from .text_enhancer import generate_enhanced_prompts
+from .fast_paths import CandidateBatches, greedy_indices, make_step_forward, scan_view
 from .utils import SASTThresholdingHook, make_scan_forward
 from semilearn.nets.clip.clip import tokenize
 from semilearn.core.utils import get_data_loader
@@ -169,7 +169,7 @@ class SASTTL(AlgorithmBase):
         logit_scale = model_to_use.logit_scale.exp()
 
         temp_loader = DataLoader(
-            self.dataset_dict["train_ulb"],
+            scan_view(self.dataset_dict["train_ulb"]),
             batch_size=self.args.eval_batch_size,
             shuffle=False, num_workers=self.args.num_workers, drop_last=False
         )
@@ -305,13 +305,14 @@ class SASTTL(AlgorithmBase):
             target_img_proto = self.image_prototypes.detach().to(self.gpu)
 
         with self.amp_cm():
+            step_forward = make_step_forward(self.model)
             total_sup_loss = torch.tensor(0.0).cuda(self.gpu)
 
             if x_lb_seen is not None:
                 x_lb_seen = x_lb_seen.cuda(self.gpu)
                 y_lb_seen = y_lb_seen.cuda(self.gpu)
 
-                out_seen = self.model(x_lb_seen)
+                out_seen = step_forward(x_lb_seen)
                 logits_seen = out_seen['logits_text']
 
                 if DA_hook:
@@ -324,7 +325,7 @@ class SASTTL(AlgorithmBase):
                 x_lb_anchor = x_lb_anchor.cuda(self.gpu)
                 y_lb_anchor = y_lb_anchor.cuda(self.gpu)
 
-                out_anchor = self.model(x_lb_anchor)
+                out_anchor = step_forward(x_lb_anchor)
                 logits_anchor = out_anchor['logits_text']
 
                 if DA_hook:
@@ -334,7 +335,7 @@ class SASTTL(AlgorithmBase):
                 total_sup_loss += loss_anchor
 
             with torch.no_grad():
-                out_ulb_w = self.model(x_ulb_w)
+                out_ulb_w = step_forward(x_ulb_w)
                 logits_text_ulb_w = out_ulb_w['logits_text']
                 norm_feats_w = F.normalize(out_ulb_w['feat'], dim=-1)
 
@@ -365,7 +366,7 @@ class SASTTL(AlgorithmBase):
                                        logits_x_ulb=logits_ensemble_ulb_w,
                                        softmax_x_ulb=True)
 
-            out_ulb_s = self.model(x_ulb_s)
+            out_ulb_s = step_forward(x_ulb_s)
             logits_text_ulb_s = out_ulb_s['logits_text']
 
             if target_img_proto is not None:
@@ -443,18 +444,17 @@ class SASTTL(AlgorithmBase):
             )
             for data in temp_lb_loader:
                 x = data['x_lb'].cuda(self.gpu)
-                y = data['y_lb'].cuda(self.gpu)
+                y = data['y_lb']
                 outputs = scan_forward(x, only_feat=True)
                 feats = outputs['feat'] if isinstance(outputs, dict) else outputs
-                for i in range(len(y)):
-                    label = y[i].item()
+                for i, label in enumerate(y.tolist()):
                     if label in self.seen_indices:
                         feats_by_class[label].append(feats[i].detach())
 
-            ulb_candidates = []
+            candidates = CandidateBatches()
 
             temp_ulb_loader = DataLoader(
-                self.dataset_dict["train_ulb"], batch_size=self.args.eval_batch_size,
+                scan_view(self.dataset_dict["train_ulb"]), batch_size=self.args.eval_batch_size,
                 shuffle=False, num_workers=self.args.num_workers, drop_last=False
             )
 
@@ -483,7 +483,7 @@ class SASTTL(AlgorithmBase):
                 logits[:, self.seen_indices] = -1e4
 
                 probs = self.compute_prob(logits)
-                max_probs, preds = torch.max(probs, dim=-1)
+                preds = probs.argmax(dim=-1)
 
                 idx_gpu = idx_ulb.cuda(self.gpu)
                 history_targets = self.queue_pseudo_labels[idx_gpu]
@@ -495,99 +495,14 @@ class SASTTL(AlgorithmBase):
                 switches = ((history_targets != preds.unsqueeze(-1)) & valid_mask).float().sum(dim=-1)
                 switch_freq_val = (switches / history_len)
                 switch_freq_val = torch.where(counts < 2, torch.tensor(0.5, device=idx_gpu.device), switch_freq_val)
-
-                for i in range(len(idx_ulb)):
-                    label_item = preds[i].item()
-                    if label_item in self.unseen_indices:
-                        ulb_candidates.append({
-                            'prob': max_probs[i].item(),
-                            'switching_freq': switch_freq_val[i].item(),
-                            'idx': idx_ulb[i].item(),
-                            'label': preds[i].cpu(),
-                            'feat': feats_ulb[i].detach().to(torch.float32)
-                        })
-
-            if ulb_candidates:
-                switching_freqs_series = pd.Series([c['switching_freq'] for c in ulb_candidates])
-                def rank_norm_negative(x_series): return (1.0 - x_series.rank(pct=True).fillna(0.5)).values
-                norm_stability = rank_norm_negative(switching_freqs_series)
-                for i, cand in enumerate(ulb_candidates):
-                    cand['hybrid_score'] = norm_stability[i]
-
-            candidates_by_class = {c: [] for c in self.unseen_indices}
-            for cand in ulb_candidates:
-                candidates_by_class[cand['label'].item()].append(cand)
-            for c in self.unseen_indices:
-                candidates_by_class[c].sort(key=lambda x: x['hybrid_score'], reverse=True)
+                candidates.add(feats_ulb, preds, switch_freq_val, idx_ulb)
 
             unseen_selected_count = 0
-
-            text_proto_all = None
-            if self.text_prototypes is not None:
-                text_proto_all = self.text_prototypes.to(self.gpu).float()
-
-            for c in self.unseen_indices:
-                candidate_pool = candidates_by_class[c]
-                if not candidate_pool: continue
-
-                cand_feats_raw_stack = torch.stack([cand['feat'] for cand in candidate_pool]).to(self.gpu).float()
-
-                target_device = cand_feats_raw_stack.device
-                cand_feats_norm_stack = F.normalize(cand_feats_raw_stack, dim=1)
-                cand_hybrid_scores = torch.tensor([cand['hybrid_score'] for cand in candidate_pool], device=target_device, dtype=torch.float32)
-                valid_mask = torch.ones(len(candidate_pool), dtype=torch.bool, device=target_device)
-
-                current_sum_vector = torch.zeros(cand_feats_raw_stack.shape[1], device=target_device, dtype=torch.float32)
-                current_count = 0
-
-                text_proto_c = text_proto_all[c].to(target_device) if text_proto_all is not None else None
-
-                for _ in range(current_k):
-                    if not valid_mask.any(): break
-
-                    current_proto_refined = None
-                    if current_count > 0:
-                        current_proto_raw = current_sum_vector / current_count
-                        current_proto_refined = F.normalize(current_proto_raw, dim=0)
-
-                    if current_proto_refined is None:
-                        final_scores = cand_hybrid_scores.clone()
-                        final_scores[~valid_mask] = -float('inf')
-
-                        if text_proto_c is not None:
-                            sim_to_text = torch.mv(cand_feats_norm_stack, text_proto_c)
-                            cold_start_penalty = self.consistency_penalty * (1.0 - sim_to_text)
-                            if isinstance(cold_start_penalty, torch.Tensor):
-                                cold_start_penalty = cold_start_penalty.to(final_scores.device)
-                            final_scores -= cold_start_penalty
-
-                        best_idx_tensor = torch.argmax(final_scores)
-                    else:
-                        consistency_penalties = torch.zeros_like(cand_hybrid_scores)
-                        if text_proto_c is not None:
-                            new_proto_ests = (current_proto_refined.unsqueeze(0) * current_count + cand_feats_norm_stack) / (current_count + 1)
-                            new_proto_ests_norm = F.normalize(new_proto_ests, dim=1)
-                            original_consistency = F.cosine_similarity(current_proto_refined.unsqueeze(0), text_proto_c.unsqueeze(0)).item()
-                            new_consistencies = torch.mv(new_proto_ests_norm, text_proto_c)
-                            diffs = original_consistency - new_consistencies
-                            consistency_penalties = self.consistency_penalty * torch.clamp(diffs, min=0.0)
-
-                        if isinstance(consistency_penalties, torch.Tensor):
-                            consistency_penalties = consistency_penalties.to(target_device)
-
-                        final_scores = cand_hybrid_scores - consistency_penalties
-                        final_scores[~valid_mask] = -float('inf')
-                        best_idx_tensor = torch.argmax(final_scores)
-
-                    best_idx = best_idx_tensor.item()
-                    best_feat_raw = cand_feats_raw_stack[best_idx]
-                    current_sum_vector += best_feat_raw
-                    current_count += 1
-                    valid_mask[best_idx] = False
-
-                    best_candidate = candidate_pool[best_idx]
-                    feats_by_class[c].append(best_candidate['feat'])
-                    unseen_selected_count += 1
+            for c, features, scores, _ in candidates.groups(self.unseen_indices):
+                text = self.text_prototypes[c].float() if self.text_prototypes is not None else None
+                selected = greedy_indices(features, scores, current_k, text, self.consistency_penalty)
+                feats_by_class[c].extend(features.index_select(0, selected).unbind())
+                unseen_selected_count += len(selected)
 
             has_any_feat = any(len(l) > 0 for l in feats_by_class.values())
             if not has_any_feat:
