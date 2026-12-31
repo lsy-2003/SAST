@@ -30,5 +30,5 @@ layer_decay: 1.0
 uratio: 7
 hard_label: True
 eval_batch_size: 128
-base_thresh: 0.85
+base_thresh: 0.9
 v11_attr_path: Semi-supervised-learning/semilearn/datasets/cv_datasets/attr/cub.json
